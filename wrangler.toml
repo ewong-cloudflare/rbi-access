@@ -1,0 +1,7 @@
+name = "rbi-redirect-worker"
+main = "src/index.js"
+compatibility_date = "2024-05-28"
+
+[[kv_namespaces]]
+binding = "CONFIG_KV"
+id = "62bd40bc850d4ac4b0c3fae3bfe5dcc8"
