@@ -19,7 +19,8 @@ USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - **Main page (`/`)** — Shows a customizable message with two actions:
   - **Close Tab** — Closes the browser tab.
   - **Open in Isolated Browser** — Redirects the user to the same app via Cloudflare Clientless RBI.
-- **Admin panel (`/admin`)** — Simple UI to customize theme, logo, message, and RBI gateway URL. Settings persist in Cloudflare KV.
+  - **Auto-Redirect Timer** — Counts down and automatically redirects the user (configurable delay, or immediate if set to 0).
+- **Admin panel (`/admin`)** — Simple UI to customize theme, logo, message, RBI gateway URL, and auto-redirect delay. Settings persist in Cloudflare KV.
 
 ## Project Structure
 
@@ -55,12 +56,15 @@ rbi-redirect-worker/
    - Go to your Access application settings.
    - Set the **Custom Deny URL** (or redirect URL on policy failure) to:
      ```
-     https://<your-worker-domain>/?target=https://<original-app-url>
+     https://<your-worker-domain>/?original_url=<original-app-url>&kid=<kid>
      ```
+     - `original_url` — The URL-encoded destination the user was trying to reach.
+     - `kid` (optional) — A key identifier to append to the RBI gateway URL.
      Example:
      ```
-     https://rbi-redirect-worker.your-subdomain.workers.dev/?target=https://app.company.com
+     https://rbi-redirect-worker.your-subdomain.workers.dev/?original_url=https://app.company.com&kid=00928868bdadc5e4bbb0d29c903a78e9f2fba25d1d24561984af648de7b30931
      ```
+     (Legacy `target` parameter is also supported for backwards compatibility.)
 
 4. **Customize via Admin Panel:**
    - Visit `https://<your-worker-domain>/admin`
@@ -77,17 +81,18 @@ rbi-redirect-worker/
 | `primaryColor` | Primary button/accent color (hex) |
 | `secondaryColor` | Page background color (hex) |
 | `rbiGatewayUrl` | Base URL of your Cloudflare Clientless RBI gateway |
+| `redirectDelay` | Seconds before auto-redirect (0 = immediate) |
 
 ## How It Works
 
-When a user fails an Access policy, they are redirected to this worker with a `?target=<original-url>` query parameter. The worker renders a branded page with two options. If the user clicks **Open in Isolated Browser**, they are sent to:
+When a user fails an Access policy, they are redirected to this worker with `?original_url=<url>&kid=<kid>` query parameters. The worker renders a branded page with a countdown timer. When the timer reaches 0 (or if set to 0 seconds), the user is automatically redirected to the RBI gateway. If the user clicks **Open in Isolated Browser**, they are sent to:
 
 ```
-<rbiGatewayUrl><target-url>
+<rbiGatewayUrl><original-url>?kid=<kid>
 ```
 
-For example, if your RBI gateway base URL is `https://edwindowtest.cloudflareaccess.com/browser/` and the target is `https://app.company.com`, the user will be redirected to:
+For example, if your RBI gateway base URL is `https://edwindowtest.cloudflareaccess.com/browser/`, the original URL is `https://app.company.com`, and the KID is `abc123`, the user will be redirected to:
 
 ```
-https://edwindowtest.cloudflareaccess.com/browser/https://app.company.com
+https://edwindowtest.cloudflareaccess.com/browser/https://app.company.com?kid=abc123
 ```

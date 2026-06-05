@@ -5,6 +5,7 @@ const DEFAULT_CONFIG = {
   primaryColor: "#f48120",
   secondaryColor: "#ffffff",
   rbiGatewayUrl: "",
+  redirectDelay: 5,
 };
 
 async function getConfig(env) {
@@ -96,11 +97,56 @@ function renderPage(title, body, config) {
   );
 }
 
-function renderMainPage(config, targetUrl) {
+function renderMainPage(config, targetUrl, kid) {
   const title = escapeHtml(config.title);
   const message = escapeHtml(config.message);
-  const rbiUrl = config.rbiGatewayUrl && targetUrl
-    ? `${config.rbiGatewayUrl}${targetUrl}`
+  const delay = Number(config.redirectDelay ?? 5);
+
+  let rbiUrl = "";
+  if (config.rbiGatewayUrl && targetUrl) {
+    const gateway = config.rbiGatewayUrl.endsWith("/")
+      ? config.rbiGatewayUrl
+      : config.rbiGatewayUrl + "/";
+    rbiUrl = `${gateway}${targetUrl}`;
+    if (kid) {
+      rbiUrl += (rbiUrl.includes("?") ? "&" : "?") + `kid=${encodeURIComponent(kid)}`;
+    }
+  }
+
+  if (rbiUrl && delay === 0) {
+    return new Response(
+      `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="refresh" content="0; url=${escapeHtml(rbiUrl)}">
+  <title>Redirecting...</title>
+</head>
+<body>
+  <p>Redirecting to <a href="${escapeHtml(rbiUrl)}">isolated browser</a>...</p>
+</body>
+</html>`,
+      { headers: { "Content-Type": "text/html; charset=utf-8" } }
+    );
+  }
+
+  const timerHtml = rbiUrl && delay > 0
+    ? `<p id="timer" style="font-size:0.9rem;color:#777;margin-top:16px">Redirecting in <span id="countdown">${delay}</span> second${delay !== 1 ? "s" : ""}...</p>`
+    : "";
+
+  const script = rbiUrl && delay > 0
+    ? `<script>
+      let remaining = ${delay};
+      const countdown = document.getElementById('countdown');
+      const timer = setInterval(() => {
+        remaining--;
+        if (countdown) countdown.textContent = remaining;
+        if (remaining <= 0) {
+          clearInterval(timer);
+          window.location.href = '${escapeHtml(rbiUrl)}';
+        }
+      }, 1000);
+    </script>`
     : "";
 
   const body = `
@@ -112,7 +158,9 @@ function renderMainPage(config, targetUrl) {
         ? `<button class="btn-primary" onclick="window.location.href='${escapeHtml(rbiUrl)}'">Open in Isolated Browser</button>`
         : `<button class="btn-primary" disabled style="opacity:0.5">Open in Isolated Browser</button>`}
     </div>
+    ${timerHtml}
     ${!rbiUrl ? `<p style="font-size:0.8rem;color:#999;margin-top:16px">RBI gateway not configured.</p>` : ""}
+    ${script}
   `;
 
   return renderPage(config.title, body, config);
@@ -140,6 +188,9 @@ function renderAdminPage(config) {
 
       <label for="rbiGatewayUrl">RBI Gateway Base URL</label>
       <input type="url" id="rbiGatewayUrl" name="rbiGatewayUrl" value="${escapeHtml(config.rbiGatewayUrl)}" placeholder="https://rbi-gateway.your-company.com">
+
+      <label for="redirectDelay">Auto-Redirect Delay (seconds, 0 = immediate)</label>
+      <input type="number" id="redirectDelay" name="redirectDelay" value="${escapeHtml(String(config.redirectDelay ?? 5))}" min="0" step="1">
 
       <div class="buttons" style="margin-top:24px">
         <button type="submit" class="btn-primary">Save Changes</button>
@@ -193,6 +244,7 @@ export default {
             primaryColor: String(body.primaryColor ?? config.primaryColor),
             secondaryColor: String(body.secondaryColor ?? config.secondaryColor),
             rbiGatewayUrl: String(body.rbiGatewayUrl ?? config.rbiGatewayUrl),
+            redirectDelay: Number(body.redirectDelay ?? config.redirectDelay ?? 5),
           };
           await env.CONFIG_KV.put("config", JSON.stringify(updated));
           return new Response(JSON.stringify(updated), {
@@ -214,8 +266,9 @@ export default {
       return renderAdminPage(config);
     }
 
-    const targetUrl = url.searchParams.get("target") || "";
+    const targetUrl = url.searchParams.get("original_url") || url.searchParams.get("target") || "";
+    const kid = url.searchParams.get("kid") || "";
     const config = await getConfig(env);
-    return renderMainPage(config, targetUrl);
+    return renderMainPage(config, targetUrl, kid);
   },
 };
